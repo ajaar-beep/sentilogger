@@ -46,7 +46,7 @@ event_stream_cmd = "logcat -b radio,main,system -v threadtime -T 1"
 logcat_chunk_cmd = "sleep 30; logcat -b all -d -v threadtime -T '{cursor}'"
 ble_stream_cmd = "logcat -b main,system -v threadtime -T 1 -s BluetoothAdapter:V"
 # state fingerprint (feed A: must be tried from the app; lines found in the probe dumps)
-fp_probe_cmd = '''dumpsys connectivity | grep -a -m1 "Active default network"; dumpsys wifi | grep -a -m1 "Wi-Fi is"; dumpsys bluetooth_manager | grep -a -m1 "state:"; dumpsys telephony.registry | grep -a -E "mCallState=|mDataConnectionState="; dumpsys battery | grep -a -E "AC powered|USB powered|Wireless powered"'''
+fp_probe_cmd = '''dumpsys connectivity | grep -a "Active default network"; dumpsys wifi | grep -a "Wi-Fi is"; dumpsys bluetooth_manager | grep -a "state:"; dumpsys telephony.registry | grep -a -E "mCallState=|mDataConnectionState="; dumpsys battery | grep -a -E "AC powered|USB powered|Wireless powered"'''
 # unused when [[items.*]] have live entries
 snapshot_cmd = "<TODO_SNAPSHOT_CMD>"
 light_conn_cmd = "<TODO_LIGHT_CONN_CMD>"
@@ -57,6 +57,7 @@ light_normalize = ['RSSI: -?\d+', 'Link speed: -?\d+Mbps', 'Tx Link speed: -?\d+
 [triggers]
 # Patterns are case-insensitive substrings, taken from the real 2026-11-25 radio/all logcat dumps (counts = occurrences in ~18 min radio / ~65 s all):
 # strong = rare state changes -> heavy dump; weak = frequent signals -> counted, text kept.
+ignore_patterns = ["NetworkReassignment : no changes"]   # 4/4 strong hits in the 2026-12-06 logs were this line
 strong_patterns = [
   "UNSOL_NITZ_TIME_RECEIVED",                 # 3
   "UNSOL_RESPONSE_NEW_SMS",                   # 2
@@ -144,9 +145,11 @@ feed = "D"
 [[items.light]]
 name = "ip_addr"
 cmd = "ip addr"
+feed = "S"   # app uid cannot bind netlink (verified in 2026-12-06 logs)
 [[items.light]]
 name = "ip_route"
 cmd = "ip route show table all"
+feed = "S"
 [[items.light]]
 name = "net_state"
 cmd = "dumpsys connectivity | grep -a -m1 'Active default network'; dumpsys wifi | grep -a -E 'Wi-Fi is|mWifiInfo'; dumpsys bluetooth_manager | grep -a -m1 'state:'"
@@ -224,6 +227,7 @@ feed = "D"
 [[items.heavy]]
 name = "ip_neigh"
 cmd = "ip neigh"
+feed = "S"
 [[items.heavy]]
 name = "netstat_listen"
 cmd = "netstat -lntu"

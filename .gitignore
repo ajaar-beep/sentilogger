@@ -1,9 +1,10 @@
 target/
 .gradle/
 build/
+out/
 *.apk
+local.properties
 recipient.txt
 *.key
 identity*.txt
-out/
 out.zip

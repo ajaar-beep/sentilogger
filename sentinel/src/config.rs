@@ -113,6 +113,9 @@ pub struct TriggersConfig {
     pub weak_patterns: Vec<String>,
     pub strong_patterns: Vec<String>,
     pub fp_escalate_patterns: Vec<String>,
+    /// lines matching any of these are never classified (checked first)
+    #[serde(default)]
+    pub ignore_patterns: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, Clone)]

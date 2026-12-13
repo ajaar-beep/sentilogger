@@ -120,7 +120,9 @@ fn hit(lower: &str, pats: &[String]) -> bool {
 
 pub fn classify_event_line(line: &str, rules: &TriggersConfig) -> Option<EventClass> {
     let lower = line.to_ascii_lowercase();
-    if hit(&lower, &rules.strong_patterns) {
+    if hit(&lower, &rules.ignore_patterns) {
+        None
+    } else if hit(&lower, &rules.strong_patterns) {
         Some(EventClass::Strong)
     } else if hit(&lower, &rules.weak_patterns) {
         Some(EventClass::Weak)
@@ -145,6 +147,7 @@ mod tests {
             weak_patterns: vec!["BIG_DATA_INFO".into(), "<TODO_X>".into()],
             strong_patterns: vec!["nitz".into()],
             fp_escalate_patterns: vec!["gsm.operator".into()],
+            ignore_patterns: vec!["no changes".into()],
         }
     }
 
@@ -154,6 +157,7 @@ mod tests {
         assert_eq!(classify_event_line("got NITZ and BIG_DATA_INFO", &r), Some(EventClass::Strong));
         assert_eq!(classify_event_line("big_data_info x", &r), Some(EventClass::Weak));
         assert_eq!(classify_event_line("random line", &r), None);
+        assert_eq!(classify_event_line("got NITZ, no changes", &r), None); // ignore wins
         assert_eq!(classify_event_line("<TODO_X>", &r), None); // placeholders never match
     }
 

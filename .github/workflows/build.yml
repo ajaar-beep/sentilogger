@@ -1,0 +1,53 @@
+name: build-apk
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Rust + targets
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android x86_64-pc-windows-gnu
+          cargo install cargo-ndk --locked
+          sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Rust tests
+        run: cd sentinel && cargo test --release
+      - name: Android SDK + NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125" >/dev/null
+      - name: Native libs (app) + CLI (Termux) + verifier (Windows)
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/26.1.10909125"
+          cd sentinel
+          cargo ndk -t arm64-v8a -o ../sentinel-app/app/src/main/jniLibs build --release --features android
+          cargo ndk -t arm64-v8a build --release --bin sentinel
+          cargo build --release --target x86_64-pc-windows-gnu --bin sentinel-verify
+          mkdir -p ../out
+          cp target/aarch64-linux-android/release/sentinel ../out/sentinel-termux
+          cp target/x86_64-pc-windows-gnu/release/sentinel-verify.exe ../out/
+      - name: Gradle assembleRelease
+        run: |
+          curl -sSfLo g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -qo g.zip
+          cd sentinel-app
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ../gradle-8.5/bin/gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/*.apk ../out/sentinel.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-build
+          path: out/*
+      - name: Publish release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "${{ github.ref_name }}" out/* --title "${{ github.ref_name }}" --notes "automated build"
