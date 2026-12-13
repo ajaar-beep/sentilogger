@@ -1,0 +1,150 @@
+SENTINEL FIRST-RUN TEST  (cmd.exe, NOT PowerShell; phone on USB, USB debugging authorised)
+Folder: the one containing sentinel.apk, sentinel-verify.exe (from out.zip) and recipient.txt (your age PUBLIC key, one line, starts with age1).
+Your age SECRET key file (identity) stays on the PC only. Below it is called C:\keys\identity.txt: change the path.
+Everything here is UNVERIFIED on this phone. Report the exact text of any failure; do not retry blindly.
+
+Shorthand used below:   FILES = /sdcard/Android/data/org.sentinel.logger/files
+
+======================================================================
+0. CLEAN START (only if an older build was installed)
+======================================================================
+adb uninstall org.sentinel.logger
+(ignore "Unknown package" if it was never installed)
+
+======================================================================
+1. INSTALL + GRANTS
+======================================================================
+adb install -r sentinel.apk
+adb shell pm grant org.sentinel.logger android.permission.READ_LOGS
+adb shell pm grant org.sentinel.logger android.permission.DUMP
+adb shell pm grant org.sentinel.logger android.permission.POST_NOTIFICATIONS
+adb shell dumpsys deviceidle whitelist +org.sentinel.logger
+Check grants:
+adb shell dumpsys package org.sentinel.logger | findstr /i "READ_LOGS DUMP POST_NOTIFICATIONS"
+EXPECT: granted=true on all three.
+If a grant prints an error, send it to me.
+
+======================================================================
+2. FIRST LAUNCH (creates the files folder)
+======================================================================
+adb shell am start -n org.sentinel.logger/.MainActivity
+Wait 5 s, pull down the notification shade.
+EXPECT: a "Sentinel" notification: "waiting for recipient.txt in /storage/emulated/0/Android/data/org.sentinel.logger/files"
+(If no notification at all: run  adb logcat -d | findstr /i "sentinel AndroidRuntime"  and send me the lines.)
+adb shell ls -la FILES
+EXPECT: sentinel.toml exists (copied from the APK).
+
+======================================================================
+3. PUSH YOUR PUBLIC KEY
+======================================================================
+adb push recipient.txt /sdcard/Android/data/org.sentinel.logger/files/recipient.txt
+EXPECT: "1 file pushed". If "Permission denied"/"Operation not permitted": STOP and send me the message.
+Within about 5-10 s the notification changes to:
+"running [degraded], helper NOT running: adb shell sh .../start.sh"
+(degraded = the shell helper is not up yet; that is correct at this point.)
+adb shell ls -la FILES
+EXPECT: allow.txt, helper.token, start.sh, sentinel.toml, recipient.txt, out/
+adb shell ls -la FILES/out/degraded
+EXPECT: sentinel_00000001_genesis.snt and sentinel_00000002_event.snt (SESSION_START)
+
+======================================================================
+4. START THE SHELL HELPER (the one extra USB command)
+======================================================================
+adb shell sh /sdcard/Android/data/org.sentinel.logger/files/start.sh
+EXPECT printed text:  sentinel helper up: <N> allowed commands, uid shell, dir .*/ipc
+If it prints nothing / an error:
+   adb shell cat FILES/helper.log
+   adb shell ls -la FILES/ipc FILES/ipc/req FILES/ipc/resp    (hb = heartbeat file, must be refreshed every second)
+   adb shell ps -A | findstr app_process
+   send me both outputs + the start.sh text:  adb shell cat FILES/start.sh
+Then wait up to 30 s. EXPECT notification: "running [full], helper connected"
+adb shell ls -la FILES/out/full
+EXPECT: genesis + event files. The "degraded" folder stops growing, "full" grows.
+Unplug USB now (optional) and wait 10 min: the helper must keep running.
+Check later with USB back:   adb shell ps -A | findstr app_process     (EXPECT one line)
+
+======================================================================
+5. LET IT RUN, THEN CREATE EVENTS (about 15 minutes total)
+======================================================================
+While it runs, on the phone do each of these once, a minute apart:
+  a) turn Bluetooth on, then off
+  b) turn airplane mode on, then off
+  c) turn Wi-Fi on, then off
+  d) (optional) make a short call or send an SMS
+Write down the clock time of each.
+
+======================================================================
+6. PULL THE ENCRYPTED LOGS
+======================================================================
+adb pull /sdcard/Android/data/org.sentinel.logger/files/out C:\sentinel_out
+EXPECT: folders  C:\sentinel_out\full  and  C:\sentinel_out\degraded  with *.snt files.
+These files are encrypted to your public key: safe to copy anywhere. KEEP A COPY OFF THE PHONE (a copy is what proves nothing was deleted later).
+
+======================================================================
+7. VERIFY + DECRYPT (on the PC)
+======================================================================
+sentinel-verify.exe C:\sentinel_out\full C:\keys\identity.txt --out C:\sentinel_plain\full
+sentinel-verify.exe C:\sentinel_out\degraded C:\keys\identity.txt --out C:\sentinel_plain\degraded
+EXPECT: no problems listed, head_seq printed. Keep the resume file if one is written (needed later when you delete files from the phone).
+
+======================================================================
+8. WHAT TO LOOK FOR IN THE DECRYPTED FILES
+======================================================================
+cd C:\sentinel_plain\full
+a) startup line and unconfigured sources:
+   findstr /s /i /c:"SESSION_START" *
+   EXPECT: unconfigured=[snapshot_cmd,light_conn_cmd,heavy_conn_cmd] is fine (items replace them); event_stream_cmd/logcat_chunk_cmd/ble_stream_cmd must NOT be listed.
+b) which collectors failed:
+   findstr /s /i /c:"| fail" *
+   findstr /s /i /c:"| empty" *
+   (each line is "##### <item> | feed=<A|D|S|R> | ok|empty|fail: reason")  SEND ME ALL OF THESE LINES.
+c) feed health events:
+   findstr /s /i /c:"FEED-LOST" /c:"FEED-BACK" /c:"LOG-CMD-FAIL" /c:"STREAM-" /c:"TASK-RESTART" /c:"SEALER-RESTART" /c:"STORAGE-ERROR" *
+d) logcat content present and continuous:
+   findstr /s /c:"##### GAP" *        (a GAP marker = lost log time; a few are OK, many = problem)
+e) triggers fired during step 5:
+   findstr /s /i /c:"weak=" *         (trigger_summary files)
+   findstr /s /i /c:"NetworkReassignment" /c:"updateAdapterState" /c:"Airplane Mode change" *
+f) heavy dumps exist after triggers: there should be several conn_heavy files whose times match your toggles.
+g) sizes:  dir C:\sentinel_out\full   (files per hour and MB per hour: send me the totals)
+
+======================================================================
+9. REBOOT TEST (separate chain)
+======================================================================
+adb reboot
+After boot, unlock the phone (BOOT_COMPLETED arrives after unlock). Do NOT run start.sh yet. Wait 2 minutes.
+EXPECT notification: "running [degraded], helper NOT running..."   (if there is NO notification: the boot receiver did not fire; tell me)
+adb shell ls -la FILES/out/degraded      EXPECT: new files after the reboot
+adb shell ps -A | findstr app_process    EXPECT: nothing (helper died with the reboot)
+Now re-arm:
+adb shell sh /sdcard/Android/data/org.sentinel.logger/files/start.sh
+EXPECT within 30 s: "running [full], helper connected", and new files in out/full.
+Pull again and verify both folders as in step 7.   EXPECT: full verifies as ONE continuous chain across the reboot (seq keeps counting), degraded as its own chain.
+
+======================================================================
+10. OPTIONAL TAMPER TEST (on the copies, never on the phone)
+======================================================================
+copy C:\sentinel_out\full C:\tamper
+open any .snt file in a hex editor and change one byte, or delete one file from the middle
+sentinel-verify.exe C:\tamper C:\keys\identity.txt
+EXPECT: a problem line naming that file/seq. Say so if it passes cleanly.
+
+======================================================================
+11. SEND ME BACK (copy/paste text; no screenshots needed)
+======================================================================
+- Notification texts at steps 2, 3, 4, 9
+- Outputs of: step 1 grants check, step 3 push, step 4 start.sh output, helper.log
+- Step 7 verifier output for both folders
+- Step 8 b), c), d), g) outputs
+- Anything that behaved differently from "EXPECT"
+
+======================================================================
+TROUBLESHOOTING QUICK TABLE
+======================================================================
+No notification at all            -> adb logcat -d | findstr /i "AndroidRuntime sentinel" ; check POST_NOTIFICATIONS grant
+"ERROR: recipient changed"        -> you pushed a different key: adb shell pm clear org.sentinel.logger  (starts a NEW chain), then redo from step 2
+"ERROR: ..." anything else        -> send the full text
+Stays "waiting for recipient.txt" -> adb shell cat FILES/recipient.txt must show an age1... line (UTF-16 is accepted)
+Helper never "connected"          -> adb shell cat FILES/helper.log ; adb shell ls -la FILES/helper.token FILES/allow.txt
+App stops after hours/overnight   -> battery optimisation: Settings > Apps > Sentinel > Battery > Unrestricted; tell me what you changed
+Reset everything                  -> adb shell pm clear org.sentinel.logger   (deletes the app's chain state; old files stay in FILES/out, move them first)

@@ -1,0 +1,234 @@
+# Sentinel phone config. {EXT_FILES}/{INT_FILES} are filled in by the app. Edit on the phone, restart the service.
+# Feed labels: A = plain app, D = needs DUMP grant, S = shell uid only, R = READ_LOGS/logcat.
+# Probe-derived (SM-A127F, A13, 2026-11-25); items marked D/A are UNVERIFIED as run from an app until tested.
+[paths]
+output_dir = "{EXT_FILES}/out/{LINEAGE}"
+state_dir = "{INT_FILES}/state/{LINEAGE}"
+# filled at start from recipient.txt in the app files dir (adb push recipient.txt /sdcard/Android/data/org.sentinel.logger/files/)
+recipient_public_key = "{RECIPIENT}"
+boot_id_file = "/proc/sys/kernel/random/boot_id"
+
+[intervals]
+chunk_secs = 300
+snap_secs = 3600
+conn_secs = 300
+snap_cooldown_secs = 60
+trigger_poll_secs = 5
+fp_interval_secs = 5
+guard_secs = 60
+weak_cap = 200
+ble_log_max_bytes = 262144
+cmd_timeout_secs = 90
+
+[logcat]
+boot_cmd = "logcat -b all -d -v threadtime"
+
+[channels]
+seal_channel_cap = 64
+
+[compression]
+codec = "deflate"
+level = 6
+min_bytes = 256
+
+# R (logcat) and S (shell-only files) run as shell uid through the embedded adb client; an app cannot read logcat unattended on Android 13.
+# D falls back to the app itself when adb is down (works only if DUMP is granted: UNVERIFIED). A = the app.
+[runners]
+R = "adb"
+S = "adb"
+D = "adb|sh"
+
+[sources]
+shell = "/system/bin/sh"
+# need feed R: left as placeholders, skipped and listed in SESSION_START
+event_stream_cmd = "logcat -b radio,main,system -v threadtime -T 1"
+# dump-mode chunk: waits 30 s, then prints everything after the cursor (timestamp "MM-DD HH:MM:SS.mmm")
+logcat_chunk_cmd = "sleep 30; logcat -b all -d -v threadtime -T '{cursor}'"
+ble_stream_cmd = "logcat -b main,system -v threadtime -T 1 -s BluetoothAdapter:V"
+# state fingerprint (feed A: must be tried from the app; lines found in the probe dumps)
+fp_probe_cmd = '''dumpsys connectivity | grep -a -m1 "Active default network"; dumpsys wifi | grep -a -m1 "Wi-Fi is"; dumpsys bluetooth_manager | grep -a -m1 "state:"; dumpsys telephony.registry | grep -a -E "mCallState=|mDataConnectionState="; dumpsys battery | grep -a -E "AC powered|USB powered|Wireless powered"'''
+# unused when [[items.*]] have live entries
+snapshot_cmd = "<TODO_SNAPSHOT_CMD>"
+light_conn_cmd = "<TODO_LIGHT_CONN_CMD>"
+heavy_conn_cmd = "<TODO_HEAVY_CONN_CMD>"
+# volatile fields removed before hashing the light output (their change must not trigger a heavy dump)
+light_normalize = ['RSSI: -?\d+', 'Link speed: -?\d+Mbps', 'Tx Link speed: -?\d+Mbps', 'Rx Link speed: -?\d+Mbps', 'level: \d+']
+
+[triggers]
+# Patterns are case-insensitive substrings, taken from the real 2026-11-25 radio/all logcat dumps (counts = occurrences in ~18 min radio / ~65 s all):
+# strong = rare state changes -> heavy dump; weak = frequent signals -> counted, text kept.
+strong_patterns = [
+  "UNSOL_NITZ_TIME_RECEIVED",                 # 3
+  "UNSOL_RESPONSE_NEW_SMS",                   # 2
+  "UNSOL_RESPONSE_RADIO_STATE_CHANGED",       # 14
+  "UNSOL_RESPONSE_IMS_NETWORK_STATE_CHANGED", # 10
+  "UNSOL_DEVICE_READY_NOTI",                  # 6
+  "UNSOL_IMS_PREFERENCE_CHANGED",             # 3
+  "newState=RINGING", "newState=OFFHOOK",     # GsmCdmaCallTracker.updatePhoneState (IDLE->IDLE is the idle noise)
+  "NetworkReassignment",                      # ConnectivityService default-network change
+  "BluetoothAdapterService: updateAdapterState",
+  "Airplane Mode change",
+  "Country code changed",
+]
+weak_patterns = [
+  "BIG_DATA_INFO",                            # 38
+  "UNSOL_DATA_CALL_LIST_CHANGED",             # 53
+  "UNSOL_RESPONSE_NETWORK_STATE_CHANGED",     # 46
+  "UNSOL_EXTENDED_REGISTRATION_STATE",        # 50
+  "UNSOL_OEM_RRC_STATE_CHANGED",              # 46
+  "UNSOL_CELL_INFO_LIST",                     # 20
+  "notifyServiceStateForSubId",               # 41
+]
+# a fingerprint change escalates to a heavy dump when the new sample shows a call (1 ringing, 2 off-hook)
+fp_escalate_patterns = ["mcallstate=1", "mcallstate=2"]
+
+# ---------------- snapshot (hourly) ----------------
+[[items.snapshot]]
+name = "time_boot"
+cmd = "date; uptime; cat /proc/sys/kernel/random/boot_id"
+[[items.snapshot]]
+name = "getprop"
+cmd = "getprop"
+[[items.snapshot]]
+name = "settings_global"
+cmd = "for k in airplane_mode_on bluetooth_on wifi_on mobile_data adb_enabled adb_wifi_enabled nfc_on; do echo $k=$(settings get global $k); done"
+[[items.snapshot]]
+name = "settings_secure"
+cmd = "for k in enabled_accessibility_services enabled_notification_listeners default_input_method; do echo $k=$(settings get secure $k); done"
+[[items.snapshot]]
+name = "dpm_owners"
+cmd = "dpm list-owners"
+[[items.snapshot]]
+name = "device_policy"
+cmd = "dumpsys device_policy"
+feed = "D"
+[[items.snapshot]]
+name = "lock_settings"
+cmd = "dumpsys lock_settings"
+feed = "D"
+[[items.snapshot]]
+name = "deviceidle_whitelist"
+cmd = "dumpsys deviceidle whitelist"
+feed = "D"
+[[items.snapshot]]
+name = "appops"
+cmd = "dumpsys appops"
+feed = "D"
+[[items.snapshot]]
+name = "pkg_user"
+cmd = "pm list packages -3 -f"
+[[items.snapshot]]
+name = "pkg_disabled"
+cmd = "pm list packages -d"
+[[items.snapshot]]
+name = "boot_receivers"
+cmd = "pm query-receivers --brief -a android.intent.action.BOOT_COMPLETED"
+[[items.snapshot]]
+name = "bluetooth_manager"
+cmd = "dumpsys bluetooth_manager"
+feed = "D"
+[[items.snapshot]]
+name = "location"
+cmd = "dumpsys location"
+feed = "D"
+[[items.snapshot]]
+name = "usb"
+cmd = "dumpsys usb"
+feed = "D"
+[[items.snapshot]]
+name = "time_detectors"
+cmd = "dumpsys time_detector; dumpsys time_zone_detector; dumpsys network_time_update_service"
+feed = "D"
+
+# ---------------- light (every conn_secs; sealed each cycle; hash decides heavy) ----------------
+[[items.light]]
+name = "ip_addr"
+cmd = "ip addr"
+[[items.light]]
+name = "ip_route"
+cmd = "ip route show table all"
+[[items.light]]
+name = "net_state"
+cmd = "dumpsys connectivity | grep -a -m1 'Active default network'; dumpsys wifi | grep -a -E 'Wi-Fi is|mWifiInfo'; dumpsys bluetooth_manager | grep -a -m1 'state:'"
+feed = "D"
+[[items.light]]
+name = "telephony_state"
+cmd = "dumpsys telephony.registry | grep -a -E 'mCallState=|mDataConnectionState=|mServiceState='"
+feed = "D"
+[[items.light]]
+name = "power_usb"
+cmd = "dumpsys battery | grep -a -E 'AC powered|USB powered|Wireless powered|status:'; dumpsys usb | grep -a -E 'connected=|configured='"
+feed = "D"
+[[items.light]]
+name = "listeners"
+cmd = "cat /proc/net/tcp /proc/net/tcp6 /proc/net/udp /proc/net/udp6"
+feed = "S"
+
+# ---------------- heavy (on change / strong trigger) ----------------
+[[items.heavy]]
+name = "connectivity"
+cmd = "dumpsys connectivity"
+feed = "D"
+[[items.heavy]]
+name = "wifi"
+cmd = "dumpsys wifi"
+feed = "D"
+[[items.heavy]]
+name = "sem_wifi"
+cmd = "dumpsys sem_wifi"
+feed = "D"
+[[items.heavy]]
+name = "wifiscanner"
+cmd = "dumpsys wifiscanner"
+feed = "D"
+[[items.heavy]]
+name = "wifip2p"
+cmd = "dumpsys wifip2p"
+feed = "D"
+[[items.heavy]]
+name = "netstats"
+cmd = "dumpsys netstats"
+feed = "D"
+[[items.heavy]]
+name = "netpolicy"
+cmd = "dumpsys netpolicy"
+feed = "D"
+[[items.heavy]]
+name = "telephony_registry"
+cmd = "dumpsys telephony.registry"
+feed = "D"
+[[items.heavy]]
+name = "phone"
+cmd = "dumpsys phone"
+feed = "D"
+[[items.heavy]]
+name = "secims"
+cmd = "dumpsys secims"
+feed = "D"
+[[items.heavy]]
+name = "isms"
+cmd = "dumpsys isms"
+feed = "D"
+[[items.heavy]]
+name = "telecom"
+cmd = "dumpsys telecom"
+feed = "D"
+[[items.heavy]]
+name = "carrier_config"
+cmd = "dumpsys carrier_config"
+feed = "D"
+[[items.heavy]]
+name = "bluetooth"
+cmd = "dumpsys bluetooth_manager"
+feed = "D"
+[[items.heavy]]
+name = "ip_neigh"
+cmd = "ip neigh"
+[[items.heavy]]
+name = "netstat_listen"
+cmd = "netstat -lntu"
+feed = "S"
+[[items.heavy]]
+name = "imscr_tail"
+cmd = "tail -c 3000 /data/log/imscr/imscr.log.0"
+feed = "S"

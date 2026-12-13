@@ -1,0 +1,42 @@
+[paths]
+output_dir = "/sdcard/sentinel"
+state_dir = "<TODO_APP_PRIVATE_STATE_DIR>"
+recipient_public_key = "<TODO_AGE_RECIPIENT_PUBLIC_KEY>"
+boot_id_file = "/proc/sys/kernel/random/boot_id"
+
+[intervals]
+chunk_secs = 300
+snap_secs = 3600
+conn_secs = 300
+snap_cooldown_secs = 60
+trigger_poll_secs = 5
+fp_interval_secs = 5
+guard_secs = 60
+weak_cap = 200
+ble_log_max_bytes = 262144
+# cmd_timeout_secs = 60
+
+[channels]
+seal_channel_cap = 64
+
+[sources]
+event_stream_cmd = "<TODO_EVENT_STREAM_CMD>"
+fp_probe_cmd = "<TODO_FP_PROBE_CMD>"
+heavy_conn_cmd = "<TODO_HEAVY_CONN_CMD>"
+light_conn_cmd = "<TODO_LIGHT_CONN_CMD>"
+light_normalize = []
+logcat_chunk_cmd = "<TODO_LOGCAT_CHUNK_CMD>"   # may contain {cursor}
+snapshot_cmd = "<TODO_SNAPSHOT_CMD>"
+ble_stream_cmd = "<TODO_BLE_STREAM_CMD>"
+
+[triggers]
+weak_patterns = ["<TODO_WEAK_TAG_1>"]
+strong_patterns = ["<TODO_STRONG_TAG_1>"]
+fp_escalate_patterns = ["<TODO_FP_ESCALATE_KEY_1>"]
+
+# optional; defaults shown
+# [logcat]
+# ts_regex = '^(?P<ts>(?P<mo>\d\d)-(?P<d>\d\d) (?P<h>\d\d):(?P<mi>\d\d):(?P<s>\d\d)\.\d{3})'
+# gap_secs = 3
+# start_cursor = "1"
+# boot_cmd = "logcat -b all -d -v threadtime"

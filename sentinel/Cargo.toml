@@ -1,0 +1,34 @@
+[package]
+name = "sentinel"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+age = "0.11"
+blake3 = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+regex = "1"
+hex = "0.4"
+getrandom = "0.2"
+zeroize = "1"
+flate2 = "1"
+jni = { version = "0.21", optional = true }
+
+[features]
+android = ["jni"]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "sentinel"
+path = "src/bin/sentinel.rs"
+
+[[bin]]
+name = "sentinel-verify"
+path = "src/bin/verify.rs"
